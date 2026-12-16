@@ -17,6 +17,7 @@ import {
   ListChecks,
   Sparkles,
   MoreVertical,
+  FolderSymlink,
 } from 'lucide-react';
 import { Button } from '@org/ui';
 import { type JudulNote } from './types';
@@ -24,8 +25,9 @@ import { type JudulNote } from './types';
 interface NoteCardProps {
   note: JudulNote;
   currentUserId?: string;
-  onEdit: (note: JudulNote) => void;
-  onDelete: (note: JudulNote) => void;
+  onEdit?: (note: JudulNote) => void;
+  onDelete?: (note: JudulNote) => void;
+  onMove?: (note: JudulNote) => void;
   onEnterSub: (note: JudulNote) => void;
   onView?: (note: JudulNote) => void;
   onManageMembers?: (note: JudulNote) => void;
@@ -46,6 +48,7 @@ export function NoteCard({
   currentUserId,
   onEdit,
   onDelete,
+  onMove,
   onEnterSub,
   onView,
   onManageMembers,
@@ -209,33 +212,52 @@ export function NoteCard({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onEdit(note);
-                        setActionsOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted cursor-pointer"
-                    >
-                      <Edit3 className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <span className="flex-1">Edit Catatan</span>
-                    </button>
+                    {onEdit && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onEdit(note);
+                          setActionsOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted cursor-pointer"
+                      >
+                        <Edit3 className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <span className="flex-1">Edit Catatan</span>
+                      </button>
+                    )}
 
-                    <div className="my-1 h-px bg-border" />
+                    {onMove && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onMove(note);
+                          setActionsOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted cursor-pointer"
+                      >
+                        <FolderSymlink className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                        <span className="flex-1">Pindahkan Catatan</span>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onDelete(note);
-                        setActionsOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-rose-600 hover:bg-rose-500/10 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="flex-1">Hapus Catatan</span>
-                    </button>
+                    {(onDelete) && <div className="my-1 h-px bg-border" />}
+
+                    {onDelete && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onDelete(note);
+                          setActionsOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="flex-1">Hapus Catatan</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

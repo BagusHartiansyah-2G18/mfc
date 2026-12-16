@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException, ForbiddenException } from '@nestjs/common';
+import * as crypto from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { InviteFriendDto, RespondFriendDto } from './dto/friends.dto';
 import { AuthenticatedUser } from '../auth/jwt-auth.guard';
@@ -31,6 +32,29 @@ export class FriendsService {
     return ['http://api:3001/api', 'http://host.docker.internal:3001/api', 'http://localhost:3001/api'];
   }
 
+  private getJwtSecret(): string {
+    const raw = process.env.JWT_SECRET || 'bgs-microfe-enterprise-secret-key-2026';
+    return raw.replace(/^["']|["']$/g, '').trim();
+  }
+
+  private createServiceToken(): string {
+    const secret = this.getJwtSecret();
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(
+      JSON.stringify({
+        id: 'svc-api-noted',
+        email: 'svc-api-noted@internal',
+        role: 'Service',
+        permissions: ['users:view'],
+        iss: 'api-noted',
+        aud: 'api',
+        exp: Math.floor(Date.now() / 1000) + 60,
+      })
+    ).toString('base64url');
+    const signature = crypto.createHmac('sha256', secret).update(`${header}.${body}`).digest('base64url');
+    return `${header}.${body}.${signature}`;
+  }
+
   private async fetchRegisteredUsers(query = ''): Promise<RegisteredUserRecord[]> {
     const trimmed = query.trim();
     const qs = trimmed
@@ -38,22 +62,48 @@ export class FriendsService {
       : `status=active&limit=10`;
 
     let lastError: unknown = null;
+    let lastAuthError: string | null = null;
     for (const base of this.getUserApiBases()) {
+      const url = `${base}/users?${qs}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const res = await fetch(
-          `${base}/users?${qs}`,
-          { method: 'GET', headers: { Accept: 'application/json' } }
-        );
-        if (!res.ok) continue;
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${this.createServiceToken()}`,
+            'X-Internal-Service': 'api-noted',
+          },
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          const bodyText = await res.text().catch(() => '');
+          lastAuthError = `HTTP ${res.status} dari ${base}/users${bodyText ? `: ${bodyText.slice(0, 180)}` : ''}`;
+          continue;
+        }
+        if (!res.ok) {
+          const bodyText = await res.text().catch(() => '');
+          lastError = new Error(`HTTP ${res.status} dari ${url}${bodyText ? ` - ${bodyText.slice(0, 180)}` : ''}`);
+          continue;
+        }
         const json = (await res.json()) as { success?: boolean; data?: RegisteredUserRecord[] };
         if (json?.success && Array.isArray(json.data)) {
           return json.data;
         }
+        lastError = new Error(`Respons layanan pengguna tidak valid dari ${url}`);
       } catch (err) {
         lastError = err;
+      } finally {
+        clearTimeout(timeout);
       }
     }
 
+    if (lastAuthError) {
+      throw new ServiceUnavailableException(
+        `Layanan verifikasi pengguna menolak autentikasi layanan antar-API. Pastikan JWT_SECRET api dan api-noted sama. Detail: ${lastAuthError}`
+      );
+    }
     throw new ServiceUnavailableException(
       `Layanan verifikasi pengguna tidak dapat dijangkau${lastError instanceof Error ? `: ${lastError.message}` : '.'}`
     );
@@ -221,6 +271,15 @@ export class FriendsService {
     if (!friendRel) {
       throw new NotFoundException('Undangan pertemanan tidak ditemukan.');
     }
+    if (friendRel.userId !== user.id && friendRel.friendId !== user.id) {
+      throw new ForbiddenException('Anda tidak memiliki akses ke relasi pertemanan ini.');
+    }
+    // Yang boleh merespons undangan pending adalah penerima (friendId); requester boleh membatalkan.
+    const isRecipient = friendRel.friendId === user.id;
+    const isRequester = friendRel.userId === user.id;
+    if (friendRel.status === 'PENDING' && !isRecipient && !isRequester) {
+      throw new ForbiddenException('Anda tidak berhak merespons undangan ini.');
+    }
 
     const updated = await this.prisma.userFriend.update({
       where: { id: friendshipId },
@@ -245,10 +304,13 @@ export class FriendsService {
     if (!friendRel) {
       throw new NotFoundException('Relasi pertemanan tidak ditemukan.');
     }
+    if (friendRel.userId !== user.id && friendRel.friendId !== user.id) {
+      throw new ForbiddenException('Anda tidak memiliki akses ke relasi pertemanan ini.');
+    }
 
     await this.prisma.userFriend.update({
       where: { id: friendshipId },
-      data: { aktif: false },
+      data: { aktif: false, status: 'DECLINED' },
     });
 
     return {

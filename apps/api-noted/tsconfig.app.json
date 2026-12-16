@@ -14,6 +14,11 @@
     "esModuleInterop": true,
     "tsBuildInfoFile": "dist/tsconfig.app.tsbuildinfo"
   },
+  "watchOptions": {
+    "watchFile": "fixedPollingInterval",
+    "watchDirectory": "fixedPollingInterval",
+    "synchronousWatchDirectory": true
+  },
   "include": ["src/**/*.ts"],
   "exclude": [
     "dist",

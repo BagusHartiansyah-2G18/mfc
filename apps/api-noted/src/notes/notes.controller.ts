@@ -34,7 +34,6 @@ import {
 } from '../auth/jwt-auth.guard';
 
 @Controller('notes')
-@UseGuards(PermissionsGuard)
 export class NotesController {
   constructor(private readonly notesService: NotesService) {}
 
@@ -49,25 +48,25 @@ export class NotesController {
   }
 
   @Get()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getNotes(@Query() query: QueryNoteDto, @Req() req: RequestWithUser) {
     return await this.notesService.getNotes(query, req.user!);
   }
 
   @Get('sub')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getSubNotes(@Query() query: QuerySubNoteDto, @Req() req: RequestWithUser) {
     return await this.notesService.getSubNotes(query, req.user!);
   }
 
   @Get('metrics')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getMetrics(@Req() req: RequestWithUser) {
     return await this.notesService.getMetrics(req.user!);
   }
 
   @Get(':kdJudul')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getNoteDetail(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -76,21 +75,21 @@ export class NotesController {
   }
 
   @Post('add')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('noted:create')
   async createNote(@Body() dto: CreateNoteDto, @Req() req: RequestWithUser) {
     return await this.notesService.createNote(dto, req.user!);
   }
 
   @Put('upd')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('noted:edit')
   async updateNote(@Body() dto: UpdateNoteDto, @Req() req: RequestWithUser) {
     return await this.notesService.updateNote(dto, req.user!);
   }
 
   @Delete(':kdJudul')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('noted:delete')
   async deleteNote(
     @Param('kdJudul') kdJudul: string,
@@ -101,7 +100,7 @@ export class NotesController {
 
   // --- Preview sebelum hapus (menghitung jumlah catatan terdampak) ---
   @Get(':kdJudul/delete-preview')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async deletePreview(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -111,7 +110,7 @@ export class NotesController {
 
   // --- Pulihkan Catatan dari Arsip ---
   @Post(':kdJudul/restore')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async restoreNote(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -121,7 +120,7 @@ export class NotesController {
 
   // --- Auto-Scaffold 5 Tahapan MFC Standard ---
   @Post(':kdJudul/scaffold-stages')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async scaffoldStages(
     @Param('kdJudul') kdJudul: string,
     @Body() dto: ScaffoldStagesDto,
@@ -130,9 +129,21 @@ export class NotesController {
     return await this.notesService.scaffoldStages(kdJudul, dto, req.user!);
   }
 
+  // --- Pindah Hirarki / Reparent Catatan ---
+  @Put(':kdJudul/move')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermissions('noted:edit')
+  async moveNote(
+    @Param('kdJudul') kdJudul: string,
+    @Body() dto: any,
+    @Req() req: RequestWithUser
+  ) {
+    return await this.notesService.moveNote(kdJudul, dto, req.user!);
+  }
+
   // --- Kelola Anggota & Follower ---
   @Get(':kdJudul/members')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getMembers(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -141,7 +152,7 @@ export class NotesController {
   }
 
   @Post(':kdJudul/members')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async addMember(
     @Param('kdJudul') kdJudul: string,
     @Body() dto: AddMemberDto,
@@ -151,7 +162,7 @@ export class NotesController {
   }
 
   @Put(':kdJudul/members/:accessId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async updateMember(
     @Param('kdJudul') kdJudul: string,
     @Param('accessId') accessId: string,
@@ -162,7 +173,7 @@ export class NotesController {
   }
 
   @Delete(':kdJudul/members/:accessId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async removeMember(
     @Param('kdJudul') kdJudul: string,
     @Param('accessId') accessId: string,
@@ -173,14 +184,14 @@ export class NotesController {
 
   // --- Agregasi Dokumen Bukti Dukung lintas catatan ---
   @Get('documents')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getAllFiles(@Query() query: any, @Req() req: RequestWithUser) {
     return await this.notesService.getAllFiles(query, req.user!);
   }
 
   // --- Kelola Berkas Media Bukti Dukung (PDF & Foto) ---
   @Get(':kdJudul/files')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getFiles(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -189,7 +200,7 @@ export class NotesController {
   }
 
   @Post(':kdJudul/files')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async addFile(
     @Param('kdJudul') kdJudul: string,
     @Body() dto: AddNoteFileDto,
@@ -199,7 +210,7 @@ export class NotesController {
   }
 
   @Delete(':kdJudul/files/:fileId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async removeFile(
     @Param('kdJudul') kdJudul: string,
     @Param('fileId') fileId: string,
@@ -210,7 +221,7 @@ export class NotesController {
 
   // --- Kelola Persetujuan Tahapan (Approval Gateways) ---
   @Get(':kdJudul/approvals')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getApprovals(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -219,7 +230,7 @@ export class NotesController {
   }
 
   @Post(':kdJudul/approvals')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async requestApproval(
     @Param('kdJudul') kdJudul: string,
     @Body() dto: CreateApprovalDto,
@@ -229,7 +240,7 @@ export class NotesController {
   }
 
   @Put(':kdJudul/approvals/:approvalId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async decideApproval(
     @Param('kdJudul') kdJudul: string,
     @Param('approvalId') approvalId: string,
@@ -241,7 +252,7 @@ export class NotesController {
 
   // --- Form Pendukung: Transaksi Realisasi Finansial (Buku Kas) ---
   @Get(':kdJudul/transactions')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getTransactions(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -250,7 +261,7 @@ export class NotesController {
   }
 
   @Post(':kdJudul/transactions')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async addTransaction(
     @Param('kdJudul') kdJudul: string,
     @Body() dto: CreateTransactionDto,
@@ -260,7 +271,7 @@ export class NotesController {
   }
 
   @Delete(':kdJudul/transactions/:trxId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async removeTransaction(
     @Param('kdJudul') kdJudul: string,
     @Param('trxId') trxId: string,
@@ -271,7 +282,7 @@ export class NotesController {
 
   // --- Form Pendukung: Ceklist Butir Capaian / Deliverables (Lbesic) ---
   @Get(':kdJudul/checklists')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async getChecklists(
     @Param('kdJudul') kdJudul: string,
     @Req() req: RequestWithUser
@@ -280,7 +291,7 @@ export class NotesController {
   }
 
   @Post(':kdJudul/checklists')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async addChecklist(
     @Param('kdJudul') kdJudul: string,
     @Body() dto: CreateChecklistDto,
@@ -290,7 +301,7 @@ export class NotesController {
   }
 
   @Put(':kdJudul/checklists/:itemId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async updateChecklist(
     @Param('kdJudul') kdJudul: string,
     @Param('itemId') itemId: string,
@@ -301,7 +312,7 @@ export class NotesController {
   }
 
   @Delete(':kdJudul/checklists/:itemId')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async removeChecklist(
     @Param('kdJudul') kdJudul: string,
     @Param('itemId') itemId: string,

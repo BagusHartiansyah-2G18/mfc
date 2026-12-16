@@ -42,6 +42,7 @@ import { NoteMediaModal } from './NoteMediaModal';
 
 import { FriendsManagerModal } from './forms/FriendsManagerModal';
 import { NoteReaderModal } from './NoteReaderModal';
+import { authStore } from '@org/auth';
 
 export interface NotedViewProps {
   apiBaseUrl?: string;
@@ -139,6 +140,15 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
 
   // Copy Link Feedback State
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+
+  // Move/Reparent modal state
+  const [moveNoteTarget, setMoveNoteTarget] = useState<JudulNote | null>(null);
+  const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
+  const [moveDestination, setMoveDestination] = useState<string>('__ROOT__');
+  const [isMoving, setIsMoving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [readerRefreshKey, setReaderRefreshKey] = useState(0);
 
   const isAuthError = Boolean(
     error && (
@@ -386,55 +396,93 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
       throw new Error(errJson?.message || 'Gagal menyimpan catatan.');
     }
 
+    const resJson = await res.json().catch(() => null);
+    if (isEdit && resJson?.data && selectedParent && selectedParent.kdJudul === editingNote!.kdJudul) {
+      setSelectedParent(resJson.data);
+    }
+
     if (selectedParent) {
       await fetchSubNotes(selectedParent);
-    } else {
+    }
+    if (mainTab === 'SHARED_WITH_ME') {
+      await fetchSharedNotes();
+    } else if (mainTab === 'PUBLIC_CATALOG') {
+      await fetchPublicNotes();
+    } else if (!selectedParent) {
       await fetchRootNotes();
     }
   };
 
-  // CRUD: Delete Note â€” Step 1: Fetch preview info dan tampilkan dialog konfirmasi
+  // CRUD: Delete Note ? Step 1: Fetch preview info dan tampilkan dialog konfirmasi
   const handleDeleteNote = async (note: JudulNote) => {
     try {
       setIsLoadingPreview(true);
+      setError(null);
       const res = await authFetch(`${baseUrl}/notes/${encodeURIComponent(note.kdJudul)}/delete-preview`);
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.message || 'Gagal mengambil informasi catatan.');
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || 'Gagal mengambil informasi catatan.');
       }
-      const json = await res.json();
-      setDeletePreview(json.data);
+      setDeletePreview(json.data || json);
       setDeleteConfirmNote(note);
       setIsDeleteConfirmOpen(true);
     } catch (err) {
-      console.error('[NotedView] handleDeleteNote preview error:', err);
+      const msg = (err as Error).message || 'Gagal mengambil informasi penghapusan catatan.';
+      setError(msg);
+      setActionError(msg);
     } finally {
       setIsLoadingPreview(false);
     }
   };
 
-  // CRUD: Delete Note â€” Step 2: Konfirmasi â†’ Arsipkan (soft delete)
+  // CRUD: Delete Note ? Step 2: Konfirmasi ? Arsipkan (soft delete)
   const handleConfirmArchive = async () => {
     if (!deleteConfirmNote) return;
+    const deleted = deleteConfirmNote;
     try {
       setIsLoading(true);
       setIsDeleteConfirmOpen(false);
-      const res = await authFetch(`${baseUrl}/notes/${encodeURIComponent(deleteConfirmNote.kdJudul)}`, {
+      const res = await authFetch(`${baseUrl}/notes/${encodeURIComponent(deleted.kdJudul)}`, {
         method: 'DELETE',
       });
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.message || 'Gagal mengarsipkan catatan.');
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || 'Gagal mengarsipkan catatan.');
       }
 
-      if (selectedParent) {
-        await fetchSubNotes(selectedParent);
-      } else {
-        await fetchRootNotes();
+      setActionSuccess(json?.message || `Catatan #${deleted.kdJudul} dipindahkan ke arsip.`);
+      setTimeout(() => setActionSuccess(null), 2500);
+
+      if (readerNote?.kdJudul === deleted.kdJudul) {
+        handleCloseReader();
       }
+      if (selectedParent?.kdJudul === deleted.kdJudul) {
+        const parentCode = deleted.parentKdJudul;
+        if (parentCode) {
+          const pRes = await authFetch(`${baseUrl}/notes/sub?kdJudul=${encodeURIComponent(parentCode)}`);
+          if (pRes.ok) {
+            const pJson = await pRes.json().catch(() => null);
+            const payload = pJson?.data || pJson;
+            if (payload?.current) {
+              setSelectedParent(payload.current);
+              setSubChain(payload.induk || []);
+              setSubNotes(payload.sub || []);
+              await refreshAll(payload.current);
+              return;
+            }
+          }
+        }
+        setSelectedParent(null);
+        setSubChain([]);
+        setSubNotes([]);
+      }
+
+      await refreshAll();
+      setReaderRefreshKey((k) => k + 1);
     } catch (err) {
-      console.error('[NotedView] handleConfirmArchive error:', err);
-      setError((err as Error).message || 'Gagal mengarsipkan catatan.');
+      const msg = (err as Error).message || 'Gagal mengarsipkan catatan.';
+      setError(msg);
+      setActionError(msg);
     } finally {
       setIsLoading(false);
       setDeleteConfirmNote(null);
@@ -519,16 +567,73 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
     window.open(targetUrl, '_blank');
   };
 
+  const refreshAll = async (parentOverride?: JudulNote | null) => {
+    const parent = parentOverride === undefined ? selectedParent : parentOverride;
+    const tasks: Promise<any>[] = [fetchRootNotes(), fetchSharedNotes(), fetchPublicNotes()];
+    if (parent) tasks.push(fetchSubNotes(parent));
+    await Promise.allSettled(tasks);
+  };
+
   const handleRefreshCurrentView = () => {
-    fetchPublicNotes(); // Selalu refresh katalog publik juga
-    if (selectedParent) {
-      fetchSubNotes(selectedParent);
-    } else if (mainTab === 'SHARED_WITH_ME') {
-      fetchSharedNotes();
-    } else if (mainTab === 'PUBLIC_CATALOG') {
-      fetchPublicNotes();
-    } else {
-      fetchRootNotes();
+    void refreshAll();
+  };
+
+  const handleOpenMoveModal = (note: JudulNote) => {
+    setMoveNoteTarget(note);
+    setMoveDestination(note.parentKdJudul || '__ROOT__');
+    setIsMoveModalOpen(true);
+  };
+
+  const handleConfirmMove = async () => {
+    if (!moveNoteTarget) return;
+    try {
+      setIsMoving(true);
+      setError(null);
+      setActionError(null);
+      const res = await authFetch(`${baseUrl}/notes/${encodeURIComponent(moveNoteTarget.kdJudul)}/move`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          targetParentKdJudul: moveDestination === '__ROOT__' ? null : moveDestination,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || `Gagal memindahkan catatan (HTTP ${res.status}).`);
+      }
+      const moved = json?.data;
+      setActionSuccess(json?.message || 'Catatan berhasil dipindahkan.');
+      setTimeout(() => setActionSuccess(null), 2500);
+      setIsMoveModalOpen(false);
+      setMoveNoteTarget(null);
+
+      // if currently viewing moved note context, go to new parent
+      if (selectedParent && selectedParent.kdJudul === moved?.kdJudul) {
+        if (moved?.parentKdJudul) {
+          const pRes = await authFetch(`${baseUrl}/notes/sub?kdJudul=${encodeURIComponent(moved.parentKdJudul)}`);
+          if (pRes.ok) {
+            const pJson = await pRes.json().catch(() => null);
+            const payload = pJson?.data || pJson;
+            if (payload?.current) {
+              setSelectedParent(payload.current);
+              setSubChain(payload.induk || []);
+              setSubNotes(payload.sub || []);
+              await refreshAll(payload.current);
+              return;
+            }
+          }
+        }
+        setSelectedParent(null);
+        setSubChain([]);
+        setSubNotes([]);
+      }
+      await refreshAll();
+      setReaderRefreshKey((k) => k + 1);
+    } catch (err) {
+      const msg = (err as Error).message || 'Gagal memindahkan catatan.';
+      setError(msg);
+      setActionError(msg);
+    } finally {
+      setIsMoving(false);
     }
   };
 
@@ -687,6 +792,19 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
         </div>
       </div>
 
+      {/* Action Alert */}
+      {actionSuccess && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
+      {actionError && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
       {/* Error Alert */}
       {error && (
         <div
@@ -868,6 +986,7 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
               setIsModalOpen(true);
             } : undefined}
             onDelete={canDeleteNote ? handleDeleteNote : undefined}
+            onMove={canEditNote ? handleOpenMoveModal : undefined}
             onEnterSub={fetchSubNotes}
             onView={handleOpenReader}
             onQuickStatusChange={handleQuickStatusChange}
@@ -1099,6 +1218,7 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
                         setIsModalOpen(true);
                       } : undefined}
                       onDelete={canDeleteNote ? handleDeleteNote : undefined}
+                      onMove={canEditNote ? handleOpenMoveModal : undefined}
                       onEnterSub={fetchSubNotes}
                       onManageMembers={handleOpenMembersModal}
                       onManageMedia={handleOpenMediaModal}
@@ -1209,17 +1329,68 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
         }
         onSelectChapter={(target) => handleOpenReader(target)}
         onSwitchToEdit={handleSwitchFromReaderToEdit}
+        onDeleteNote={canDeleteNote ? handleDeleteNote : undefined}
+        onMoveNote={canEditNote ? handleOpenMoveModal : undefined}
         onOpenSupportingDrawer={handleOpenSupportingDrawer}
         onManageMedia={handleOpenMediaModal}
         onCreateSubNote={handleCreateSubNoteFromReader}
         apiBaseUrl={baseUrl}
         authToken={session?.token || 'dev-bypass-token-2026'}
         onChecklistToggled={() => handleRefreshCurrentView()}
+        refreshKey={readerRefreshKey}
       />
 
       {/* Soft-Delete Confirm Dialog â€” Konfirmasi Arsip dengan Info Turunan */}
+      {/* Move/Reparent Dialog */}
+      {isMoveModalOpen && moveNoteTarget && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsMoveModalOpen(false)} />
+          <div className="relative z-10 w-full max-w-lg rounded-2xl bg-card border border-border shadow-2xl p-6 space-y-4">
+            <div className="space-y-1">
+              <h3 className="font-bold text-base text-foreground">Pindahkan Catatan</h3>
+              <p className="text-xs text-muted-foreground">
+                Pindahkan <strong>#{moveNoteTarget.kdJudul} - {moveNoteTarget.judul}</strong> ke induk baru. Kode catatan tetap dipertahankan agar form/file tetap terhubung.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Induk Tujuan</label>
+              <select
+                value={moveDestination}
+                onChange={(e) => setMoveDestination(e.target.value)}
+                className="w-full h-9 text-xs rounded-lg border border-border bg-card px-2.5 text-foreground"
+              >
+                <option value="__ROOT__">Jadikan Catatan Induk (Root)</option>
+                {rootNotes
+                  .filter((n) => n.kdJudul !== moveNoteTarget.kdJudul)
+                  .map((n) => (
+                    <option key={n.kdJudul} value={n.kdJudul}>
+                      #{n.kdJudul} - {n.judul}
+                    </option>
+                  ))}
+                {subNotes
+                  .filter((n) => n.kdJudul !== moveNoteTarget.kdJudul)
+                  .map((n) => (
+                    <option key={`sub-${n.kdJudul}`} value={n.kdJudul}>
+                      (Sub saat ini) #{n.kdJudul} - {n.judul}
+                    </option>
+                  ))}
+              </select>
+              <p className="text-[11px] text-muted-foreground">
+                Tujuan yang tidak valid (dirinya sendiri / turunannya / arsip) akan ditolak oleh server.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setIsMoveModalOpen(false)} className="px-4 py-2 text-sm font-semibold rounded-xl border border-border bg-muted/60 hover:bg-muted text-foreground cursor-pointer">Batal</button>
+              <button type="button" onClick={handleConfirmMove} disabled={isMoving} className="px-4 py-2 text-sm font-semibold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer disabled:opacity-50">
+                {isMoving ? 'Memindahkan...' : 'Pindahkan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isDeleteConfirmOpen && deleteConfirmNote && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
           {/* Backdrop */}
           <div
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"

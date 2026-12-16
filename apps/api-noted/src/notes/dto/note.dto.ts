@@ -148,3 +148,9 @@ export interface UpdateChecklistDto {
   isCompleted?: boolean;
   syncProgress?: boolean; // Jika true, progres catatan otomatis dihitung ulang
 }
+
+
+export interface MoveNoteDto {
+  targetParentKdJudul?: string | null;
+  targetKdMember?: string;
+}

@@ -88,7 +88,7 @@ export function NoteFormModal({
   const [picName, setPicName] = useState(defaultCreatorName);
   const [picId, setPicId] = useState(defaultCreatorId);
   const [tags, setTags] = useState('');
-  const [sharingMode, setSharingMode] = useState<'PRIVATE' | 'PUBLIC'>('PRIVATE');
+  const [sharingMode, setSharingMode] = useState<'PRIVATE' | 'PUBLIC' | 'KHUSUS'>('PRIVATE');
 
   const [friendsList, setFriendsList] = useState<Array<{ id: string; name: string; email: string; role?: string }>>(PRESET_COLLABORATORS);
 
@@ -153,7 +153,13 @@ export function NoteFormModal({
       setPicId(existingPicId);
       setAssignMode(existingPicId && existingPicId !== defaultCreatorId ? 'FRIEND' : 'SELF');
       setTags(editingNote.tags || '');
-      setSharingMode(editingNote.sharingMode === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE');
+      setSharingMode(
+        editingNote.sharingMode === 'PUBLIC'
+          ? 'PUBLIC'
+          : editingNote.sharingMode === 'KHUSUS'
+            ? 'KHUSUS'
+            : 'PRIVATE'
+      );
     } else {
       setJudul('');
       setDeskripsi('');

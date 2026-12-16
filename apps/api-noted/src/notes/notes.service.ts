@@ -563,156 +563,79 @@ export class NotesService {
     };
   }
 
-  // 5a. Preview sebelum hapus — hitung jumlah catatan terdampak (tanpa menghapus)
+  // 5a. Preview sebelum hapus ? hitung jumlah catatan terdampak (tanpa menghapus)
   async getDeletePreview(kdJudul: string, user: AuthenticatedUser) {
-    const targetNote = await this.prisma.judulNote.findFirst({
-      where: { kdJudul },
-    });
-
-    if (!targetNote) {
-      throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
-    }
-
+    const targetNote = await this.findAccessibleNote(kdJudul, user, true);
+    if (!targetNote) throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
     const perm = await this.checkBranchPermission(targetNote, user);
-    if (!perm.canDelete && !perm.canEdit) {
-      throw new ForbiddenException(`Anda tidak memiliki izin menghapus catatan #${kdJudul}.`);
-    }
-
-    const memberId = targetNote.kdMember;
-    const prefix1 = `${kdJudul}MFC`;
-    const prefix2 = `${kdJudul}#`;
-
-    const affectedNotes = await this.prisma.judulNote.findMany({
-      where: {
-        kdMember: memberId,
-        OR: [
-          { kdJudul },
-          { parentKdJudul: kdJudul },
-          { kdJudul: { startsWith: prefix1 } },
-          { kdJudul: { startsWith: prefix2 } },
-        ],
-      },
-      select: { kdJudul: true },
-    });
-
-    const totalCount = affectedNotes.length;
-    const childrenCount = totalCount - 1; // excluding the note itself
-
-    return {
-      success: true,
-      data: {
-        kdJudul: targetNote.kdJudul,
-        judul: targetNote.judul,
-        tingkat: targetNote.tingkat,
-        totalCount,
-        childrenCount,
-        hasChildren: childrenCount > 0,
-      },
-    };
+    if (!perm.canDelete && !perm.canEdit) throw new ForbiddenException(`Anda tidak memiliki izin menghapus catatan #${kdJudul}.`);
+    const descendants = await this.getDescendants({ kdJudul: targetNote.kdJudul, kdMember: targetNote.kdMember, tingkat: targetNote.tingkat });
+    return { success: true, data: { kdJudul: targetNote.kdJudul, judul: targetNote.judul, tingkat: targetNote.tingkat, totalCount: 1 + descendants.length, childrenCount: descendants.length, hasChildren: descendants.length > 0 } };
   }
 
   // 5b. Pulihkan Catatan dari Arsip (beserta seluruh turunannya)
   async restoreNote(kdJudul: string, user: AuthenticatedUser) {
-    const memberId = user.kdMember;
-
-    const targetNote = await this.prisma.judulNote.findFirst({
-      where: { kdJudul, kdMember: memberId },
-    });
-
-    if (!targetNote) {
-      throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
-    }
-
-    if (targetNote.status !== 'ARCHIVED') {
-      throw new BadRequestException(`Catatan #${kdJudul} tidak berada di Arsip.`);
-    }
-
-    const prefix1 = `${kdJudul}MFC`;
-    const prefix2 = `${kdJudul}#`;
-
-    const restoredNotes = await this.prisma.judulNote.updateMany({
-      where: {
-        kdMember: memberId,
-        status: 'ARCHIVED',
-        OR: [
-          { kdJudul },
-          { parentKdJudul: kdJudul },
-          { kdJudul: { startsWith: prefix1 } },
-          { kdJudul: { startsWith: prefix2 } },
-        ],
-      },
-      data: { status: 'IN_PROGRESS' },
-    });
-
-    await this.recordAudit(
-      'NOTE_RESTORED',
-      kdJudul,
-      user.id,
-      user.email,
-      `Memulihkan catatan #${kdJudul} dari arsip beserta ${restoredNotes.count - 1} turunannya.`
-    );
-
-    return {
-      success: true,
-      message: `Catatan #${kdJudul} dan ${restoredNotes.count} item terkait berhasil dipulihkan.`,
-      restoredCount: restoredNotes.count,
-    };
+    const targetNote = await this.findAccessibleNote(kdJudul, user, true);
+    if (!targetNote) throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
+    if (targetNote.status !== 'ARCHIVED') throw new BadRequestException(`Catatan #${kdJudul} tidak berada di Arsip.`);
+    const perm = await this.checkBranchPermission(targetNote, user);
+    if (!perm.canDelete && !perm.canEdit) throw new ForbiddenException(`Anda tidak memiliki izin memulihkan catatan #${kdJudul}.`);
+    const descendants = await this.getDescendants({ kdJudul: targetNote.kdJudul, kdMember: targetNote.kdMember, tingkat: targetNote.tingkat });
+    const ids = [targetNote.id, ...descendants.map((d) => d.id)];
+    const restoredNotes = await this.prisma.judulNote.updateMany({ where: { id: { in: ids }, status: 'ARCHIVED' }, data: { status: 'IN_PROGRESS' } });
+    if (targetNote.parentKdJudul) await this.rollupParentProgress(targetNote.parentKdJudul, targetNote.kdMember);
+    await this.recordAudit('NOTE_RESTORED', kdJudul, user.id, user.email, `Memulihkan catatan #${kdJudul} dari arsip beserta ${Math.max(0, restoredNotes.count - 1)} turunannya.`);
+    return { success: true, message: `Catatan #${kdJudul} dan ${restoredNotes.count} item terkait berhasil dipulihkan.`, restoredCount: restoredNotes.count, data: await this.prisma.judulNote.findUnique({ where: { id: targetNote.id } }) };
   }
 
-  // 5. Hapus Catatan (Soft Delete — Arsipkan ke status ARCHIVED)
+  // 5. Hapus Catatan (Soft Delete ? Arsipkan ke status ARCHIVED)
   async deleteNote(kdJudul: string, user: AuthenticatedUser) {
-    const targetNote = await this.prisma.judulNote.findFirst({
-      where: { kdJudul },
-    });
-
-    if (!targetNote) {
-      throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
-    }
-
+    const targetNote = await this.findAccessibleNote(kdJudul, user, false);
+    if (!targetNote) throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
     const perm = await this.checkBranchPermission(targetNote, user);
-    if (!perm.canDelete && !perm.canEdit) {
-      throw new ForbiddenException(
-        `Anda tidak memiliki izin menghapus catatan #${kdJudul}. Hak akses Anda hanya berlaku pada level cabang di bawahnya.`
-      );
+    if (!perm.canDelete && !perm.canEdit) throw new ForbiddenException(`Anda tidak memiliki izin menghapus catatan #${kdJudul}.`);
+    const descendants = await this.getDescendants({ kdJudul: targetNote.kdJudul, kdMember: targetNote.kdMember, tingkat: targetNote.tingkat });
+    const ids = [targetNote.id, ...descendants.map((d) => d.id)];
+    const archivedNotes = await this.prisma.judulNote.updateMany({ where: { id: { in: ids } }, data: { status: 'ARCHIVED' } });
+    if (targetNote.parentKdJudul) await this.rollupParentProgress(targetNote.parentKdJudul, targetNote.kdMember);
+    await this.recordAudit('NOTE_ARCHIVED', kdJudul, user.id, user.email, `Mengarsipkan catatan #${kdJudul} beserta ${Math.max(0, archivedNotes.count - 1)} sub-catatan turunannya.`);
+    return { success: true, message: `Catatan #${kdJudul} dan ${archivedNotes.count} item terkait dipindahkan ke Arsip.`, archivedCount: archivedNotes.count, data: { kdJudul: targetNote.kdJudul, kdMember: targetNote.kdMember, parentKdJudul: targetNote.parentKdJudul } };
+  }
+
+  // 5c. Pindahkan Catatan (Move/Reparent) - immutable kdJudul, canonical parentKdJudul
+  async moveNote(kdJudul: string, dto: { targetParentKdJudul?: string | null; targetKdMember?: string }, user: AuthenticatedUser) {
+    const targetNote = await this.findAccessibleNote(kdJudul, user, false);
+    if (!targetNote) throw new NotFoundException(`Catatan #${kdJudul} tidak ditemukan.`);
+    const perm = await this.checkBranchPermission(targetNote, user);
+    if (!perm.canEdit && !perm.canDelete) throw new ForbiddenException(`Anda tidak memiliki izin memindahkan catatan #${kdJudul}.`);
+    const targetParentKdJudul = (dto.targetParentKdJudul || '').trim() || null;
+    if (targetParentKdJudul === targetNote.parentKdJudul) return { success: true, message: 'Posisi catatan tidak berubah.', data: targetNote };
+    if (targetParentKdJudul === targetNote.kdJudul) throw new BadRequestException('Catatan tidak bisa dipindahkan ke dirinya sendiri.');
+    let newTingkat = 0;
+    if (targetParentKdJudul) {
+      const targetParent = await this.prisma.judulNote.findFirst({ where: { kdJudul: targetParentKdJudul, kdMember: targetNote.kdMember } });
+      if (!targetParent) throw new NotFoundException(`Catatan induk tujuan #${targetParentKdJudul} tidak ditemukan.`);
+      if (targetParent.status === 'ARCHIVED') throw new BadRequestException('Induk tujuan berada di arsip.');
+      const targetPerm = await this.checkBranchPermission(targetParent, user);
+      if (!targetPerm.canEdit && !targetPerm.canAddChild) throw new ForbiddenException('Anda tidak memiliki izin menambah sub-catatan pada induk tujuan.');
+      newTingkat = (targetParent.tingkat || 0) + 1;
+      const desc = await this.getDescendants({ kdJudul: targetNote.kdJudul, kdMember: targetNote.kdMember, tingkat: targetNote.tingkat });
+      if (desc.some((d) => d.kdJudul === targetParentKdJudul)) throw new BadRequestException('Tidak dapat memindahkan catatan ke turunannya sendiri.');
     }
-
-    const memberId = targetNote.kdMember;
-    const prefix1 = `${kdJudul}MFC`;
-    const prefix2 = `${kdJudul}#`;
-
-    // Soft-delete: ubah status semua catatan terdampak menjadi ARCHIVED
-    const archivedNotes = await this.prisma.judulNote.updateMany({
-      where: {
-        kdMember: memberId,
-        OR: [
-          { kdJudul },
-          { parentKdJudul: kdJudul },
-          { kdJudul: { startsWith: prefix1 } },
-          { kdJudul: { startsWith: prefix2 } },
-        ],
-      },
-      data: { status: 'ARCHIVED' },
+    const oldParentKdJudul = targetNote.parentKdJudul;
+    const levelDelta = newTingkat - (targetNote.tingkat || 0);
+    const descendants = await this.getDescendants({ kdJudul: targetNote.kdJudul, kdMember: targetNote.kdMember, tingkat: targetNote.tingkat });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.judulNote.update({ where: { id: targetNote.id }, data: { parentKdJudul: targetParentKdJudul, tingkat: newTingkat } });
+      if (levelDelta !== 0) {
+        for (const d of descendants) await tx.judulNote.update({ where: { id: d.id }, data: { tingkat: Math.max(0, (d.tingkat || 0) + levelDelta) } });
+      }
     });
-
-    // Update rollup parent jika yang dihapus adalah sub-catatan
-    if (targetNote.parentKdJudul) {
-      await this.rollupParentProgress(targetNote.parentKdJudul, memberId);
-    }
-
-    // Catat Audit Trail
-    await this.recordAudit(
-      'NOTE_ARCHIVED',
-      kdJudul,
-      user.id,
-      user.email,
-      `Mengarsipkan catatan #${kdJudul} beserta ${archivedNotes.count - 1} sub-catatan turunannya.`
-    );
-
-    return {
-      success: true,
-      message: `Catatan #${kdJudul} dan ${archivedNotes.count} item terkait dipindahkan ke Arsip.`,
-      archivedCount: archivedNotes.count,
-    };
+    if (oldParentKdJudul) await this.rollupParentProgress(oldParentKdJudul, targetNote.kdMember);
+    if (targetParentKdJudul) await this.rollupParentProgress(targetParentKdJudul, targetNote.kdMember);
+    await this.recordAudit('NOTE_MOVED', targetNote.kdJudul, user.id, user.email, `Memindahkan catatan #${targetNote.kdJudul} dari ${oldParentKdJudul || 'ROOT'} ke ${targetParentKdJudul || 'ROOT'}.`);
+    const moved = await this.prisma.judulNote.findUnique({ where: { id: targetNote.id } });
+    return { success: true, message: targetParentKdJudul ? `Catatan #${kdJudul} dipindahkan ke bawah #${targetParentKdJudul}.` : `Catatan #${kdJudul} dipindahkan menjadi catatan induk.`, data: moved };
   }
 
   // 6. 1-Click Auto-Scaffold 5 Tahapan MFC Standard / Custom Stages
@@ -1410,63 +1333,61 @@ export class NotesService {
   }
 
   // Membangun garis silsilah Breadcrumb dari root ke node saat ini
+  private deriveParentKdJudul(kdJudul: string): string | null {
+    if (kdJudul.includes('#')) { const parts = kdJudul.split('#'); parts.pop(); return parts.join('#') || null; }
+    if (kdJudul.includes('MFC')) { return kdJudul.split('MFC')[0] || null; }
+    return null;
+  }
+  private async findAccessibleNote(kdJudul: string, user: AuthenticatedUser, includeArchived = false) {
+    const where: any = { kdJudul, OR: [{ kdMember: user.kdMember }, { kdMemberSub: user.kdMember }, { picId: user.id }] };
+    if (!includeArchived) where.NOT = { status: 'ARCHIVED' };
+    return await this.prisma.judulNote.findFirst({ where });
+  }
+  private async getDescendants(root: { kdJudul: string; kdMember: string; tingkat: number }) {
+    const descendants: Array<{ id: string; kdJudul: string; kdMember: string; tingkat: number; parentKdJudul: string | null; status: string }> = [];
+    const queue: Array<{ kdJudul: string; kdMember: string; tingkat: number }> = [{ kdJudul: root.kdJudul, kdMember: root.kdMember, tingkat: root.tingkat }];
+    const seen = new Set<string>();
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      if (!curr) continue;
+      const key = curr.kdMember + '::' + curr.kdJudul;
+      if (seen.has(key)) continue; seen.add(key);
+      const children = await this.prisma.judulNote.findMany({ where: { kdMember: curr.kdMember, parentKdJudul: curr.kdJudul }, select: { id: true, kdJudul: true, kdMember: true, tingkat: true, parentKdJudul: true, status: true } });
+      for (const child of children) { descendants.push(child); queue.push({ kdJudul: child.kdJudul, kdMember: child.kdMember, tingkat: child.tingkat }); }
+    }
+    const legacy = await this.prisma.judulNote.findMany({ where: { kdMember: root.kdMember, NOT: { kdJudul: root.kdJudul }, OR: [{ kdJudul: { startsWith: root.kdJudul + 'MFC' } }, { kdJudul: { startsWith: root.kdJudul + '#' } }] }, select: { id: true, kdJudul: true, kdMember: true, tingkat: true, parentKdJudul: true, status: true } });
+    for (const row of legacy) { const key = row.kdMember + '::' + row.kdJudul; if (seen.has(key)) continue; seen.add(key); descendants.push(row); }
+    return descendants;
+  }
   private async buildBreadcrumbChain(target: any, memberId: string) {
     const chain = [target];
     let curr = target;
-
+    const seen = new Set([String(target.id || target.kdJudul)]);
     while (curr.parentKdJudul || curr.tingkat > 0) {
-      let parentCode = curr.parentKdJudul;
-      if (!parentCode) {
-        if (curr.kdJudul.includes('#')) {
-          const parts = curr.kdJudul.split('#');
-          parts.pop();
-          parentCode = parts.join('#');
-        } else if (curr.kdJudul.includes('MFC')) {
-          parentCode = curr.kdJudul.split('MFC')[0];
-        }
-      }
-
+      const parentCode = curr.parentKdJudul || this.deriveParentKdJudul(curr.kdJudul);
       if (!parentCode) break;
-
-      const parentNote = await this.prisma.judulNote.findFirst({
-        where: { kdJudul: parentCode, kdMember: memberId },
-        select: {
-          kdJudul: true,
-          judul: true,
-          ringkasan: true,
-          tingkat: true,
-          kdMember: true,
-          status: true,
-          progress: true,
-          parentKdJudul: true,
-          targetBudget: true,
-          realizedBudget: true,
-        },
-      });
-
+      const parentNote = await this.prisma.judulNote.findFirst({ where: { kdJudul: parentCode, kdMember: memberId } });
       if (!parentNote) break;
-      chain.unshift(parentNote);
-      curr = parentNote;
+      const key = String(parentNote.id || parentNote.kdJudul);
+      if (seen.has(key)) break;
+      seen.add(key);
+      chain.unshift(parentNote); curr = parentNote;
     }
-
     return chain;
   }
 
-  // Menghitung rollup rata-rata progres anak (tertimbang) ke catatan induk
   private async rollupParentProgress(parentKdJudul: string, memberId: string) {
     try {
-      const children = await this.prisma.judulNote.findMany({
-        where: {
-          kdMember: memberId,
-          OR: [
-            { parentKdJudul },
-            { kdJudul: { startsWith: `${parentKdJudul}#` } },
-            { kdJudul: { startsWith: `${parentKdJudul}MFC` } },
-          ],
-        },
+      let children = await this.prisma.judulNote.findMany({
+        where: { kdMember: memberId, parentKdJudul, status: { not: 'ARCHIVED' } },
         select: { progress: true, status: true, weight: true, realizedBudget: true },
       });
-
+      if (children.length === 0) {
+        children = await this.prisma.judulNote.findMany({
+          where: { kdMember: memberId, status: { not: 'ARCHIVED' }, OR: [{ parentKdJudul }, { kdJudul: { startsWith: `${parentKdJudul}#` } }, { kdJudul: { startsWith: `${parentKdJudul}MFC` } }] },
+          select: { progress: true, status: true, weight: true, realizedBudget: true },
+        });
+      }
       if (children.length === 0) return;
 
       const totalWeight = children.reduce((acc, c) => acc + (c.weight ? Number(c.weight) : 1), 0);

@@ -44,12 +44,15 @@ interface NoteReaderModalProps {
   chapterList?: JudulNote[]; // Daftar sub-catatan dalam bab yang sama (siblings)
   onSelectChapter?: (note: JudulNote) => void;
   onSwitchToEdit?: (note: JudulNote) => void;
+  onDeleteNote?: (note: JudulNote) => void;
+  onMoveNote?: (note: JudulNote) => void;
   onOpenSupportingDrawer?: (note: JudulNote) => void;
   onManageMedia?: (note: JudulNote) => void;
   onCreateSubNote?: (parentNote: JudulNote) => void;
   apiBaseUrl?: string;
   authToken?: string;
   onChecklistToggled?: (kdJudul: string, checklistId: string, newState: boolean) => void;
+  refreshKey?: number;
 }
 
 export function NoteReaderModal({
@@ -60,12 +63,15 @@ export function NoteReaderModal({
   chapterList = [],
   onSelectChapter,
   onSwitchToEdit,
+  onDeleteNote,
+  onMoveNote,
   onOpenSupportingDrawer,
   onManageMedia,
   onCreateSubNote,
   apiBaseUrl = 'http://localhost:3002/api',
   authToken,
   onChecklistToggled,
+  refreshKey = 0,
 }: NoteReaderModalProps) {
   // 1. Core State
   const [activeNote, setActiveNote] = useState<JudulNote | null>(note);
@@ -95,17 +101,8 @@ export function NoteReaderModal({
     } catch {}
   };
 
-  const fontSizeClass = useMemo(() => {
-    switch (fontSize) {
-      case 'medium':
-        return 'text-sm sm:text-base leading-relaxed';
-      case 'large':
-        return 'text-base sm:text-lg leading-relaxed';
-      case 'normal':
-      default:
-        return 'text-xs sm:text-sm leading-relaxed';
-    }
-  }, [fontSize]);
+  void fontSize;
+
 
   // Reading progress tracker (0% - 100%)
   const [readingProgress, setReadingProgress] = useState(0);
@@ -178,7 +175,7 @@ export function NoteReaderModal({
     async (target: JudulNote) => {
       try {
         setIsLoadingHierarchy(true);
-        const isPublic = Boolean(isPublicContext || target.sharingMode === 'PUBLIC' || target.publikasi);
+        const isPublic = Boolean(isPublicContext);
         const publicParams = new URLSearchParams({
           kdJudul: target.kdJudul,
           tingkat: String(target.tingkat),
@@ -235,6 +232,13 @@ export function NoteReaderModal({
       fetchHierarchy(note);
     }
   }, [isOpen, note, fetchHierarchy]);
+
+  useEffect(() => {
+    if (isOpen && activeNote) {
+      fetchHierarchy(activeNote);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   // Sync local checklists whenever the active note changes
   useEffect(() => {
@@ -665,153 +669,155 @@ export function NoteReaderModal({
           </div>
 
           {/* Right: Actions */}
-          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-            {/* Primary Task Tools */}
-            {onOpenSupportingDrawer && activeNote && (
+          <div className="w-full flex items-center gap-1.5 flex-wrap shrink-0 justify-between">
+            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+              {/* Primary Task Tools */}
+              {onOpenSupportingDrawer && activeNote && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenSupportingDrawer(activeNote)}
+                  className="h-8 text-xs gap-1.5 cursor-pointer text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/5 hover:bg-indigo-500/15"
+                  title="Buka Form Pendukung Dinamis (Buka di Tab Baru)"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Form Pendukung</span>
+                  <ExternalLink className="h-3 w-3 opacity-70 ml-0.5" />
+                </Button>
+              )}
+
+              {onManageMedia && activeNote && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onManageMedia(activeNote)}
+                  className="h-8 text-xs gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/15"
+                  title="Buka Form Upload & Kelola Berkas"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Form Upload</span>
+                </Button>
+              )}
+
+              {onSwitchToEdit && (
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    onSwitchToEdit(activeNote);
+                  }}
+                  className="h-8 text-xs gap-1 font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs"
+                  title="Beralih ke Formulir Pengeditan Data"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>Mode Edit</span>
+                </Button>
+              )}
+
+              <div className="h-4 w-[1px] bg-border mx-0.5 hidden sm:block" />
+
+              {/* Font Size Selector */}
+              <div className="flex items-center bg-muted/80 p-0.5 rounded-lg border border-border/50 text-[10px] font-bold" title="Sesuaikan Ukuran Teks Bacaan">
+                <button
+                  type="button"
+                  onClick={() => handleChangeFontSize('normal')}
+                  className={cn(
+                    "px-2 py-1 rounded transition-colors cursor-pointer",
+                    fontSize === 'normal' ? "bg-card text-primary shadow-2xs font-extrabold" : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Ukuran Standar"
+                >
+                  A
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeFontSize('medium')}
+                  className={cn(
+                    "px-2 py-1 rounded transition-colors cursor-pointer text-[11px]",
+                    fontSize === 'medium' ? "bg-card text-primary shadow-2xs font-extrabold" : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Ukuran Sedang (+15%)"
+                >
+                  A+
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeFontSize('large')}
+                  className={cn(
+                    "px-2 py-1 rounded transition-colors cursor-pointer text-xs",
+                    fontSize === 'large' ? "bg-card text-primary shadow-2xs font-extrabold" : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Ukuran Besar (+30%)"
+                >
+                  A++
+                </button>
+              </div>
+
+              {/* Fullscreen / Zen Reading Mode Toggle */}
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                className="h-8 w-8 text-xs cursor-pointer text-muted-foreground hover:text-foreground"
+                title={isFullscreen ? "Keluar Mode Layar Penuh (ESC)" : "Mode Layar Penuh (Zen Reader)"}
+              >
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </Button>
+
+              {/* Secondary Utility Controls */}
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => onOpenSupportingDrawer(activeNote)}
-                className="h-8 text-xs gap-1.5 cursor-pointer text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/5 hover:bg-indigo-500/15"
-                title="Buka Form Pendukung Dinamis (Buka di Tab Baru)"
+                disabled={isTogglingSharing}
+                onClick={handleTogglePublicSharing}
+                className={`h-8 px-2.5 text-xs gap-1.5 cursor-pointer transition-all ${
+                  activeNote.sharingMode === 'PUBLIC'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
+                    : 'text-muted-foreground hover:text-emerald-600 hover:border-emerald-500/30'
+                }`}
+                title={
+                  activeNote.sharingMode === 'PUBLIC'
+                    ? 'Catatan saat ini tampil di Katalog Publik. Klik untuk jadikan Privat kembali.'
+                    : 'Jadikan catatan ini publik agar tampil di tab Katalog Publik dan bisa diakses siapapun.'
+                }
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Form Pendukung</span>
-                <ExternalLink className="h-3 w-3 opacity-70 ml-0.5" />
+                <Globe className={`h-3.5 w-3.5 ${activeNote.sharingMode === 'PUBLIC' ? 'text-emerald-600' : ''}`} />
+                <span className="hidden md:inline">
+                  {activeNote.sharingMode === 'PUBLIC' ? 'Publik' : 'Jadikan Publik'}
+                </span>
               </Button>
-            )}
 
-            {onManageMedia && activeNote && (
               <Button
                 variant="outline"
-                size="sm"
-                onClick={() => onManageMedia(activeNote)}
-                className="h-8 text-xs gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/15"
-                title="Buka Form Upload & Kelola Berkas"
+                size="icon"
+                onClick={handleCopyLink}
+                className="h-8 w-8 text-xs cursor-pointer text-muted-foreground hover:text-foreground"
+                title="Salin Tautan Langsung ke Catatan Ini"
               >
-                <Upload className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Form Upload</span>
+                {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               </Button>
-            )}
 
-            {onSwitchToEdit && (
               <Button
-                variant="default"
-                size="sm"
-                onClick={() => {
-                  onClose();
-                  onSwitchToEdit(activeNote);
-                }}
-                className="h-8 text-xs gap-1 font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs"
-                title="Beralih ke Formulir Pengeditan Data"
+                variant="outline"
+                size="icon"
+                onClick={handlePrint}
+                className="h-8 w-8 text-xs cursor-pointer text-muted-foreground hover:text-foreground"
+                title="Cetak Lembar Dokumen Resmi"
               >
-                <Edit3 className="h-3.5 w-3.5" />
-                <span>Mode Edit</span>
+                <Printer className="h-3.5 w-3.5" />
               </Button>
-            )}
 
-            <div className="h-4 w-[1px] bg-border mx-0.5 hidden sm:block" />
-
-            {/* Font Size Selector */}
-            <div className="flex items-center bg-muted/80 p-0.5 rounded-lg border border-border/50 text-[10px] font-bold" title="Sesuaikan Ukuran Teks Bacaan">
-              <button
-                type="button"
-                onClick={() => handleChangeFontSize('normal')}
-                className={cn(
-                  "px-2 py-1 rounded transition-colors cursor-pointer",
-                  fontSize === 'normal' ? "bg-card text-primary shadow-2xs font-extrabold" : "text-muted-foreground hover:text-foreground"
-                )}
-                title="Ukuran Standar"
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setIsSidebarOpen((prev) => !prev)}
+                className="h-8 w-8 text-xs hidden md:flex cursor-pointer text-muted-foreground hover:text-foreground"
+                title={isSidebarOpen ? 'Sembunyikan Panel Bab' : 'Buka Panel Bab'}
               >
-                A
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeFontSize('medium')}
-                className={cn(
-                  "px-2 py-1 rounded transition-colors cursor-pointer text-[11px]",
-                  fontSize === 'medium' ? "bg-card text-primary shadow-2xs font-extrabold" : "text-muted-foreground hover:text-foreground"
-                )}
-                title="Ukuran Sedang (+15%)"
-              >
-                A+
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeFontSize('large')}
-                className={cn(
-                  "px-2 py-1 rounded transition-colors cursor-pointer text-xs",
-                  fontSize === 'large' ? "bg-card text-primary shadow-2xs font-extrabold" : "text-muted-foreground hover:text-foreground"
-                )}
-                title="Ukuran Besar (+30%)"
-              >
-                A++
-              </button>
+                <Layers className="h-3.5 w-3.5" />
+              </Button>
             </div>
-
-            {/* Fullscreen / Zen Reading Mode Toggle */}
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => setIsFullscreen((prev) => !prev)}
-              className="h-8 w-8 text-xs cursor-pointer text-muted-foreground hover:text-foreground"
-              title={isFullscreen ? "Keluar Mode Layar Penuh (ESC)" : "Mode Layar Penuh (Zen Reader)"}
-            >
-              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            </Button>
-
-            {/* Secondary Utility Controls */}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isTogglingSharing}
-              onClick={handleTogglePublicSharing}
-              className={`h-8 px-2.5 text-xs gap-1.5 cursor-pointer transition-all ${
-                activeNote.sharingMode === 'PUBLIC'
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
-                  : 'text-muted-foreground hover:text-emerald-600 hover:border-emerald-500/30'
-              }`}
-              title={
-                activeNote.sharingMode === 'PUBLIC'
-                  ? 'Catatan saat ini tampil di Katalog Publik. Klik untuk jadikan Privat kembali.'
-                  : 'Jadikan catatan ini publik agar tampil di tab Katalog Publik dan bisa diakses siapapun.'
-              }
-            >
-              <Globe className={`h-3.5 w-3.5 ${activeNote.sharingMode === 'PUBLIC' ? 'text-emerald-600' : ''}`} />
-              <span className="hidden md:inline">
-                {activeNote.sharingMode === 'PUBLIC' ? 'Publik' : 'Jadikan Publik'}
-              </span>
-            </Button>
-
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleCopyLink}
-              className="h-8 w-8 text-xs cursor-pointer text-muted-foreground hover:text-foreground"
-              title="Salin Tautan Langsung ke Catatan Ini"
-            >
-              {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            </Button>
-
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handlePrint}
-              className="h-8 w-8 text-xs cursor-pointer text-muted-foreground hover:text-foreground"
-              title="Cetak Lembar Dokumen Resmi"
-            >
-              <Printer className="h-3.5 w-3.5" />
-            </Button>
-
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={() => setIsSidebarOpen((prev) => !prev)}
-              className="h-8 w-8 text-xs hidden md:flex cursor-pointer text-muted-foreground hover:text-foreground"
-              title={isSidebarOpen ? 'Sembunyikan Panel Bab' : 'Buka Panel Bab'}
-            >
-              <Layers className="h-3.5 w-3.5" />
-            </Button>
 
             <button
               type="button"
@@ -1119,14 +1125,26 @@ export function NoteReaderModal({
             {/* Document Header & Title */}
             <div className="space-y-3 pb-4 border-b border-border/80">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-mono font-bold text-primary">
+                {/* <span className="font-mono font-bold text-primary">
                   {ancestorChain.length > 0 ? `Sub-Tahap Tingkat ${activeNote.tingkat}` : `Catatan Induk Tingkat 0`}
-                </span>
+                </span> */}
                 <span>&bull;</span>
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
                   Dibuat: {activeNote.createdAt ? new Date(activeNote.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'}
                 </span>
+                <div className="flex items-center gap-1.5">
+                  <User className="h-3.5 w-3.5 text-primary" />
+                  <span>Penanggung Jawab (PIC):</span>
+                  <span className="font-bold text-foreground">{activeNote.picName || 'Principal Administrator'}</span>
+                </div>
+
+                {activeNote.tags && (
+                  <div className="flex items-center gap-1">
+                    <Tag className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="font-mono text-[11px] text-muted-foreground">{activeNote.tags}</span>
+                  </div>
+                )}
                 {activeNote.dueDate && (
                   <>
                     <span>&bull;</span>
@@ -1141,22 +1159,13 @@ export function NoteReaderModal({
               <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight leading-snug">
                 {activeNote.judul}
               </h1>
-
-              {/* PIC & Team Bar */}
-              <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap pt-1">
-                <div className="flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-primary" />
-                  <span>Penanggung Jawab (PIC):</span>
-                  <span className="font-bold text-foreground">{activeNote.picName || 'Principal Administrator'}</span>
+              {(activeNote.catatanDetail || activeNote.ringkasan) ? ( 
+                <div className={""}>
+                  {renderFormattedDetail(activeNote.catatanDetail || activeNote.ringkasan)}
                 </div>
-
-                {activeNote.tags && (
-                  <div className="flex items-center gap-1">
-                    <Tag className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="font-mono text-[11px] text-muted-foreground">{activeNote.tags}</span>
-                  </div>
-                )}
-              </div>
+              ) : null}
+              {/* PIC & Team Bar */}
+              
             </div>
 
             {/* Ringkasan Eksekutif (hanya ditampilkan jika berbeda dengan catatan detail) */}
@@ -1173,7 +1182,7 @@ export function NoteReaderModal({
             )}
 
             {/* Uraian Dokumen & Deskripsi Utama (WYSIWYG Body) */}
-            {(activeNote.catatanDetail || activeNote.ringkasan) ? (
+            {/* {(activeNote.catatanDetail || activeNote.ringkasan) ? (
               <div className="space-y-2 pt-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                   <FileText className="h-3.5 w-3.5 text-primary" />
@@ -1182,11 +1191,11 @@ export function NoteReaderModal({
                 <div className={cn("rounded-2xl border border-border/80 bg-card p-5 sm:p-6 shadow-xs leading-relaxed", fontSizeClass)}>
                   {renderFormattedDetail(activeNote.catatanDetail || activeNote.ringkasan)}
                 </div>
-              </div>
-            ) : null}
+              </div> 
+            ) : null} */}
 
             {/* PILAR 3: FINANSIAL & PROGRESS SUMMARY CARD */}
-            {(activeNote.targetBudget || activeNote.realizedBudget || activeNote.progress !== undefined) && (
+            {(activeNote.targetBudget || activeNote.realizedBudget || activeNote.progress !== undefined) && activeNote.targetBudget>0 && (
               <div className="rounded-2xl border border-border/80 bg-muted/20 p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -1281,7 +1290,7 @@ export function NoteReaderModal({
             {/* ========================================================= */}
             {/* SEKSI UTAMA BARU: DAFTAR TURUNAN LEVEL SELANJUTNYA (N+1)  */}
             {/* ========================================================= */}
-            <div className="rounded-2xl border border-border/80 bg-card p-5 sm:p-6 space-y-4 shadow-xs">
+            <div className="bg-card space-y-4 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -1328,7 +1337,8 @@ export function NoteReaderModal({
                       key={ch.id || ch.kdJudul}
                       note={ch}
                       onEdit={(note: JudulNote) => onSwitchToEdit ? onSwitchToEdit(note) : handleDrillDown(note)}
-                      onDelete={() => {}}
+                      onDelete={(note: JudulNote) => onDeleteNote ? onDeleteNote(note) : undefined}
+                      onMove={onMoveNote}
                       onEnterSub={(note: JudulNote) => handleDrillDown(note)}
                       onView={(note: JudulNote) => handleDrillDown(note)}
                       onOpenSupportingDrawer={onOpenSupportingDrawer}

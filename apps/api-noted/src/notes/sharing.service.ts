@@ -196,22 +196,30 @@ export class SharingService {
 
     // Ambil anak langsung (Tingkat N+1) dengan isolasi kepemilikan kdMember
     const childTingkat = currentNote.tingkat + 1;
-    const directChildren = await this.prisma.judulNote.findMany({
+    let directChildren = await this.prisma.judulNote.findMany({
       where: {
-        kdMember: currentNote.kdMember, // Isolasi data agar tidak tercampur antar-pengguna
-        tingkat: childTingkat,
-        OR: [
-          { parentKdJudul: currentNote.kdJudul },
-          {
-            kdJudul: {
-              startsWith: childTingkat === 1 ? `${currentNote.kdJudul}MFC` : `${currentNote.kdJudul}#`,
-            },
-          },
-        ],
+        kdMember: currentNote.kdMember,
+        parentKdJudul: currentNote.kdJudul,
+        NOT: { status: 'ARCHIVED' },
       },
       include: includeRelations,
       orderBy: { kdJudul: 'asc' },
     });
+    if (directChildren.length === 0) {
+      directChildren = await this.prisma.judulNote.findMany({
+        where: {
+          kdMember: currentNote.kdMember,
+          tingkat: childTingkat,
+          NOT: { status: 'ARCHIVED' },
+          OR: [
+            { parentKdJudul: currentNote.kdJudul },
+            { kdJudul: { startsWith: childTingkat === 1 ? `${currentNote.kdJudul}MFC` : `${currentNote.kdJudul}#` } },
+          ],
+        },
+        include: includeRelations,
+        orderBy: { kdJudul: 'asc' },
+      });
+    }
 
     return {
       success: true,
@@ -226,6 +234,7 @@ export class SharingService {
   private async buildPublicBreadcrumbChain(target: any) {
     const chain = [target];
     let curr = target;
+    const seen = new Set<string>([String(target.id || target.kdJudul)]);
 
     while (curr.parentKdJudul || curr.tingkat > 0) {
       let parentCode = curr.parentKdJudul;
@@ -238,30 +247,19 @@ export class SharingService {
           parentCode = curr.kdJudul.split('MFC')[0];
         }
       }
-
       if (!parentCode) break;
 
       const parentNote = await this.prisma.judulNote.findFirst({
-        where: {
-          kdJudul: parentCode,
-          kdMember: curr.kdMember,
-        },
-        select: {
-          kdJudul: true,
-          judul: true,
-          ringkasan: true,
-          tingkat: true,
-          kdMember: true,
-          parentKdJudul: true,
-        },
+        where: { kdJudul: parentCode, kdMember: curr.kdMember },
+        select: { id: true, kdJudul: true, judul: true, ringkasan: true, tingkat: true, kdMember: true, parentKdJudul: true, status: true, progress: true },
       });
-
       if (!parentNote) break;
-
+      const key = String((parentNote as any).id || parentNote.kdJudul);
+      if (seen.has(key)) break;
+      seen.add(key);
       chain.unshift(parentNote);
       curr = parentNote;
     }
-
     return chain;
   }
 
@@ -348,19 +346,11 @@ export class SharingService {
 
     // Ambil direct children (Tingkat N+1) yang aktif (bukan ARCHIVED) dengan isolasi kdMember
     const childTingkat = currentNote.tingkat + 1;
-    const directChildren = await this.prisma.judulNote.findMany({
+    let directChildren = await this.prisma.judulNote.findMany({
       where: {
         kdMember: currentNote.kdMember,
-        tingkat: childTingkat,
+        parentKdJudul: kdJudul,
         NOT: { status: 'ARCHIVED' },
-        OR: [
-          { parentKdJudul: kdJudul },
-          {
-            kdJudul: {
-              startsWith: childTingkat === 1 ? `${kdJudul}MFC` : `${kdJudul}#`,
-            },
-          },
-        ],
       },
       include: {
         files: true,
@@ -369,6 +359,25 @@ export class SharingService {
       },
       orderBy: { kdJudul: 'asc' },
     });
+    if (directChildren.length === 0) {
+      directChildren = await this.prisma.judulNote.findMany({
+        where: {
+          kdMember: currentNote.kdMember,
+          tingkat: childTingkat,
+          NOT: { status: 'ARCHIVED' },
+          OR: [
+            { parentKdJudul: kdJudul },
+            { kdJudul: { startsWith: childTingkat === 1 ? `${kdJudul}MFC` : `${kdJudul}#` } },
+          ],
+        },
+        include: {
+          files: true,
+          collaborators: true,
+          checklists: { orderBy: { orderSeq: 'asc' } },
+        },
+        orderBy: { kdJudul: 'asc' },
+      });
+    }
 
     return {
       success: true,

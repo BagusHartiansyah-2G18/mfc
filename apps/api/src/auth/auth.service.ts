@@ -255,7 +255,7 @@ export class AuthService {
       const refreshDurationMs = dto.rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
       const refreshExpiresAt = new Date(Date.now() + refreshDurationMs);
 
-      const permissions = user.role.permissions.map((p: any) => p.permissionId);
+      let permissions = user.role.permissions.map((p: any) => p.permissionId);
 
       const accessToken = this.generateToken({
         id: user.id,
@@ -287,7 +287,7 @@ export class AuthService {
         }),
       });
 
-      const permissions = user.role.permissions.map((p: any) => p.permissionId);
+      permissions = user.role.permissions.map((p: any) => p.permissionId);
 
       return {
         accessToken,
@@ -359,7 +359,7 @@ export class AuthService {
     const accessExpiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const refreshExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-    const permissions = user.role.permissions.map((p: any) => p.permissionId);
+    let permissions = user.role.permissions.map((p: any) => p.permissionId);
 
     const newAccessToken = this.generateToken({
       id: user.id,
@@ -375,7 +375,7 @@ export class AuthService {
       exp: refreshExpiresAt.getTime(),
     });
 
-    const permissions = user.role.permissions.map((p: any) => p.permissionId);
+    permissions = user.role.permissions.map((p: any) => p.permissionId);
 
     return {
       accessToken: newAccessToken,

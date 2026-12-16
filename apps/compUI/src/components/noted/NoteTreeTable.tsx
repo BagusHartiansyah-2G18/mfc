@@ -14,6 +14,7 @@ import {
   Upload,
   SlidersHorizontal,
   Eye,
+  FolderSymlink,
 } from 'lucide-react';
 import { Button, Input } from '@org/ui';
 import { type JudulNote } from './types';
@@ -21,8 +22,9 @@ import { NoteStatusBadge, NoteStageBadge, NotePriorityBadge } from './NoteStatus
 
 interface NoteTreeTableProps {
   subNotes: JudulNote[];
-  onEdit: (note: JudulNote) => void;
-  onDelete: (note: JudulNote) => void;
+  onEdit?: (note: JudulNote) => void;
+  onDelete?: (note: JudulNote) => void;
+  onMove?: (note: JudulNote) => void;
   onEnterSub: (note: JudulNote) => void;
   onView?: (note: JudulNote) => void;
   onQuickStatusChange?: (note: JudulNote, nextStatus: string) => void;
@@ -35,6 +37,7 @@ export function NoteTreeTable({
   subNotes,
   onEdit,
   onDelete,
+  onMove,
   onEnterSub,
   onView,
   onQuickStatusChange,
@@ -317,25 +320,41 @@ export function NoteTreeTable({
                             <SlidersHorizontal className="h-3.5 w-3.5" />
                           </Button>
 
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => onEdit(item)}
-                            className="h-7 w-7 text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 cursor-pointer"
-                            title="Edit Sub-Catatan"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </Button>
+                          {onEdit && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => onEdit(item)}
+                              className="h-7 w-7 text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 cursor-pointer"
+                              title="Edit Sub-Catatan"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
 
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => onDelete(item)}
-                            className="h-7 w-7 text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
-                            title="Hapus Sub-Catatan Beserta Anak-anaknya"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {onMove && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => onMove(item)}
+                              className="h-7 w-7 text-muted-foreground hover:text-sky-600 hover:bg-sky-500/10 cursor-pointer"
+                              title="Pindahkan Sub-Catatan"
+                            >
+                              <FolderSymlink className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+
+                          {onDelete && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => onDelete(item)}
+                              className="h-7 w-7 text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                              title="Hapus Sub-Catatan Beserta Anak-anaknya"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
 
                           <Button
                             variant="outline"
