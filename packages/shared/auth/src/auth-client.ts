@@ -1,6 +1,34 @@
 import { authStore, isDevBypassEnabled } from './auth-store';
 
 /**
+ * Menambahkan token SSO ke URL untuk membuka tab baru lintas konteks.
+ * Dibutuhkan karena sesi non-"Ingat saya" disimpan di sessionStorage dan tidak
+ * diwariskan ke tab baru (terutama saat window.open memakai noopener).
+ * auth-store akan membaca sso_token, memulihkan sesi, lalu membersihkan URL.
+ */
+export function withSsoToken(url: string): string {
+  if (typeof window === 'undefined' || !url) return url;
+
+  try {
+    const session = authStore.getSession();
+    const token = session?.token;
+    if (!token || token.split('.').length !== 3) return url;
+
+    const target = new URL(url, window.location.origin);
+    if (target.origin !== window.location.origin) return url;
+
+    target.searchParams.set('sso_token', token);
+    if (session?.refreshToken) {
+      target.searchParams.set('sso_refresh', session.refreshToken);
+    }
+
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * Generate Distributed Tracing Correlation ID (X-Request-ID)
  */
 export function generateRequestId(): string {

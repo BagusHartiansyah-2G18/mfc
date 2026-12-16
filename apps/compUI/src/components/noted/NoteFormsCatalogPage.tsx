@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, BarChart3, BookOpen, ClipboardList, FilePenLine, Globe, Loader2, Lock, RefreshCw, Search, Users } from 'lucide-react';
 import { Button, Input } from '@org/ui';
-import { authFetch } from '@org/auth';
+import { authFetch, withSsoToken } from '@org/auth';
 import type { FormCatalogItem } from './types';
 
 interface NoteFormsCatalogPageProps {
@@ -24,7 +24,7 @@ export function NoteFormsCatalogPage({ apiBaseUrl = 'http://localhost:3002/api' 
   const isPortal = typeof window !== 'undefined' && window.location.pathname.startsWith('/noted');
   const formsBase = isPortal ? '/noted/forms' : '/forms';
   const openInNewTab = (url: string) => {
-    if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer');
+    if (typeof window !== 'undefined') window.open(withSsoToken(url), '_blank', 'noopener,noreferrer');
   };
   const notedUrl = (kdNote?: string) => isPortal ? `/noted?kdJudul=${encodeURIComponent(kdNote ?? '')}` : `/?kdJudul=${encodeURIComponent(kdNote ?? '')}`;
   const responsesUrl = (kdNote: string | undefined, formId: string, tab: 'rekap' | 'isi') =>

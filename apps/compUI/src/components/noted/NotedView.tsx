@@ -25,7 +25,7 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import { Button, Input, Pagination } from '@org/ui';
-import { useAuth, setSession, authFetch } from '@org/auth';
+import { useAuth, setSession, authFetch, withSsoToken } from '@org/auth';
 import {
   type JudulNote,
   type NoteBreadcrumb,
@@ -564,14 +564,14 @@ export function NotedView({ apiBaseUrl, onNavigate, initialTab, activeTab, showI
     const isPortal = window.location.pathname.startsWith('/noted');
     const basePath = isPortal ? '/noted/forms' : '/forms';
     const targetUrl = `${basePath}/${encodeURIComponent(note.kdJudul)}`;
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    window.open(withSsoToken(targetUrl), '_blank', 'noopener,noreferrer');
   };
 
   const handleOpenSupportingForm = (note: JudulNote, form: { id: string }) => {
     const isPortal = window.location.pathname.startsWith('/noted');
     const basePath = isPortal ? '/noted/forms' : '/forms';
     const targetUrl = `${basePath}/${encodeURIComponent(note.kdJudul)}/${encodeURIComponent(form.id)}/responses?tab=rekap`;
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    window.open(withSsoToken(targetUrl), '_blank', 'noopener,noreferrer');
   };
 
   const refreshAll = async (parentOverride?: JudulNote | null) => {
