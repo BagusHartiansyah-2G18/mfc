@@ -91,9 +91,40 @@ export function resolveOptionLabel(
     return String(item[key]);
   }
   const fallback =
-    item.label ?? item.name ?? item.nama ?? item.title ?? item.tujuan;
+    item.label ?? item.name ?? item.nama ?? item.title ?? item.tujuan ?? item.uraian;
   if (fallback !== undefined && fallback !== null) {
     return String(fallback);
   }
   return resolveOptionValue(item, valueKey);
+}
+
+export function resolveFieldDisplayValue(
+  value: any,
+  field?: { type?: string; optionSource?: FormFieldOptionSource } | null
+): string {
+  if (value === null || value === undefined || value === '') return '-';
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '-';
+    return value
+      .map((item) => resolveFieldDisplayValue(item, field))
+      .filter((v) => v && v !== '-')
+      .join(', ') || '-';
+  }
+
+  if (typeof value === 'object') {
+    const fileName = value.fileName || value.name;
+    const fileUrl = value.fileUrl || value.url;
+    if (fileUrl && typeof fileUrl === 'string') {
+      return String(fileName || 'Lampiran');
+    }
+    return resolveOptionLabel(
+      value as Record<string, any>,
+      field?.optionSource?.labelKey,
+      field?.optionSource?.valueKey
+    );
+  }
+
+  if (typeof value === 'boolean') return value ? 'Ya' : 'Tidak';
+  return String(value);
 }

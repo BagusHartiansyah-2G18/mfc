@@ -16,6 +16,7 @@ import {
   Building,
 } from 'lucide-react';
 import { type DataForm } from '../../types';
+import { resolveFieldDisplayValue } from '../optionSourceUtils';
 
 interface FormReceiptPrintModalProps {
   isOpen: boolean;
@@ -166,7 +167,7 @@ export function FormReceiptPrintModal({
                   .filter((f) => f.type !== 'signature' && f.type !== 'section')
                   .map((field, idx) => {
                     const rawVal = response[field.key];
-                    let displayVal: React.ReactNode = String(rawVal ?? '-');
+                    let displayVal: React.ReactNode = resolveFieldDisplayValue(rawVal, field);
 
                     if (field.type === 'currency' && typeof rawVal === 'number') {
                       displayVal = `Rp ${rawVal.toLocaleString('id-ID')}`;
@@ -181,12 +182,12 @@ export function FormReceiptPrintModal({
                               {rawVal.map((item, i) => (
                                 <tr key={i} className="border-b border-slate-100">
                                   <td className="p-1 font-mono">{i + 1}.</td>
-                                  <td className="p-1 font-bold">{item.uraian || item.nama || '-'}</td>
+                                  <td className="p-1 font-bold">{resolveFieldDisplayValue(item?.uraian || item?.nama || item)}</td>
                                   <td className="p-1 font-mono">
-                                    {item.volume || 1} {item.satuan || ''}
+                                    {item?.volume ?? 1} {item?.satuan || ''}
                                   </td>
                                   <td className="p-1 font-mono text-right">
-                                    {item.harga ? `Rp ${Number(item.harga).toLocaleString('id-ID')}` : '-'}
+                                    {item?.harga ? `Rp ${Number(item.harga).toLocaleString('id-ID')}` : '-'}
                                   </td>
                                 </tr>
                               ))}

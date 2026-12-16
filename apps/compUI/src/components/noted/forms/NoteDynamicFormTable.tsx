@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button, Input } from '@org/ui';
 import {
   Search,
@@ -27,6 +27,7 @@ import { FormAnalyticsModal } from './components/FormAnalyticsModal';
 import { FormReceiptPrintModal } from './components/FormReceiptPrintModal';
 import { FilePreviewModal, type PreviewFile } from './components/FilePreviewModal';
 import { NoteDynamicFormRenderer } from './NoteDynamicFormRenderer';
+import { resolveFieldDisplayValue } from './optionSourceUtils';
 
 interface NoteDynamicFormTableProps {
   form: DataForm;
@@ -56,10 +57,11 @@ export function NoteDynamicFormTable({
   const [previewFile, setPreviewFile] = useState<PreviewFile | null>(null);
 
   const currentUser = authStore.getUser();
+  const currentKdMember = (currentUser as any)?.kdMember as string | undefined;
   const canEditResponse = Boolean(
     currentUser &&
       (isAdminRole(currentUser.role) ||
-        (currentUser.kdMember && form.kdMember && currentUser.kdMember === form.kdMember))
+        (currentKdMember && form.kdMember && currentKdMember === form.kdMember))
   );
 
   const extractRowAnswers = useCallback(
@@ -153,6 +155,18 @@ export function NoteDynamicFormTable({
   const rows = flatData?.rows || [];
   const totalResponses = flatData?.total ?? flatData?.totalResponses ?? rows.length;
   const totalPages = Math.max(1, Math.ceil(totalResponses / limit));
+  const metaColumnKeys = new Set(['responderName', 'responderEmail', 'originHost', 'status', 'createdAt']);
+  const displayColumns = useMemo(
+    () => columns.filter((c) => !metaColumnKeys.has(c.key)),
+    [columns]
+  );
+  const fieldByKey = useMemo(() => {
+    const map = new Map<string, (typeof form.fields)[number]>();
+    for (const field of form.fields || []) {
+      if (field?.key) map.set(field.key, field);
+    }
+    return map;
+  }, [form.fields]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -310,32 +324,27 @@ export function NoteDynamicFormTable({
       <div className="rounded-xl border border-border/80 bg-card overflow-hidden shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-muted/40 border-b border-border/80">
-                <th className="py-2.5 px-3 font-semibold text-muted-foreground w-12 text-center">No</th>
-                {columns.map((c) => (
-                  <th key={c.key} className="py-2.5 px-3 font-semibold text-foreground whitespace-nowrap">
-                    {c.label}
-                  </th>
-                ))}
-                <th className="py-2.5 px-3 font-semibold text-muted-foreground text-right w-24">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/50">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={columns.length + 2} className="py-8 text-center text-xs text-muted-foreground">
-                    {isLoading ? 'Memuat data respon...' : 'Belum ada data respon yang terkumpul.'}
-                  </td>
+              <thead>
+                <tr className="bg-muted/40 border-b border-border/80">
+                  {displayColumns.map((c) => (
+                    <th key={c.key} className="py-2.5 px-3 font-semibold text-foreground whitespace-nowrap">
+                      {c.label}
+                    </th>
+                  ))}
+                  <th className="py-2.5 px-3 font-semibold text-muted-foreground text-right w-24">Aksi</th>
                 </tr>
-              ) : (
-                rows.map((row, idx) => (
-                  <tr key={row.id || idx} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-2.5 px-3 text-center text-muted-foreground font-mono text-[11px]">
-                      {(page - 1) * limit + idx + 1}
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={displayColumns.length + 1} className="py-8 text-center text-xs text-muted-foreground">
+                      {isLoading ? 'Memuat data respon...' : 'Belum ada data respon yang terkumpul.'}
                     </td>
-
-                    {columns.map((c) => {
+                  </tr>
+                ) : (
+                  rows.map((row, idx) => (
+                    <tr key={row.id || idx} className="hover:bg-muted/30 transition-colors">
+                      {displayColumns.map((c) => {
                       const val = row[c.key];
 
                       if (c.key === 'status') {
@@ -406,23 +415,28 @@ export function NoteDynamicFormTable({
                         );
                       }
 
+                      const fieldDef = fieldByKey.get(c.key);
+                      const displayVal = resolveFieldDisplayValue(val, fieldDef);
+                      const linkUrl =
+                        val && typeof val === 'object' && !Array.isArray(val) && typeof val.url === 'string' && !val.fileUrl
+                          ? val.url
+                          : null;
+
                       return (
                         <td key={c.key} className="py-2.5 px-3 text-foreground max-w-xs">
-                          <div className="truncate" title={typeof val === 'string' || typeof val === 'number' ? String(val) : undefined}>
-                            {Array.isArray(val)
-                              ? `${val.length} item`
-                              : typeof val === 'object' && val !== null
-                              ? val.url ? (
+                          <div className="truncate" title={displayVal}>
+                            {Array.isArray(val) && val.length > 0 && typeof val[0] === 'object' && !val[0]?.fileUrl && !val[0]?.url
+                              ? displayVal
+                              : linkUrl ? (
                                   <a
-                                    href={val.url}
+                                    href={linkUrl}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="text-primary underline underline-offset-2 inline-flex items-center gap-1"
                                   >
-                                    <ExternalLink className="h-3 w-3" /> Link
+                                    <ExternalLink className="h-3 w-3" /> {displayVal !== '-' ? displayVal : 'Link'}
                                   </a>
-                                ) : JSON.stringify(val)
-                              : String(val ?? '-')}
+                                ) : displayVal}
                           </div>
                         </td>
                       );
@@ -611,7 +625,8 @@ export function NoteDynamicFormTable({
                     }
 
                     // Check if repeater sub-table
-                    if (Array.isArray(cellVal) && cellVal.length > 0 && typeof cellVal[0] === 'object') {
+                    const detailField = fieldByKey.get(c.key);
+                    if (detailField?.type === 'repeater' && Array.isArray(cellVal) && cellVal.length > 0 && typeof cellVal[0] === 'object') {
                       return (
                         <div key={c.key} className="p-3 rounded-xl border border-border/60 bg-muted/10 space-y-2">
                           <span className="text-[11px] font-bold text-muted-foreground">{c.label}</span>
@@ -624,7 +639,7 @@ export function NoteDynamicFormTable({
                                     {Object.entries(rowItem).map(([k, v]) => (
                                       <td key={k} className="p-1.5">
                                         <span className="text-[9px] text-muted-foreground block">{k}</span>
-                                        <span className="font-semibold text-foreground">{String(v)}</span>
+                                        <span className="font-semibold text-foreground">{resolveFieldDisplayValue(v)}</span>
                                       </td>
                                     ))}
                                   </tr>
@@ -640,9 +655,7 @@ export function NoteDynamicFormTable({
                       <div key={c.key} className="p-3 rounded-xl border border-border/60 bg-muted/10 space-y-1">
                         <span className="text-[11px] font-bold text-muted-foreground">{c.label}</span>
                         <p className="text-xs text-foreground font-medium whitespace-pre-wrap">
-                          {Array.isArray(cellVal)
-                            ? cellVal.join(', ')
-                            : String(cellVal ?? '-')}
+                          {resolveFieldDisplayValue(cellVal, detailField)}
                         </p>
                       </div>
                     );
