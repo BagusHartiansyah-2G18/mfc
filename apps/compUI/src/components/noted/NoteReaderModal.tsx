@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { Button, cn } from '@org/ui';
 import { authFetch } from '@org/auth';
-import { type JudulNote, type JudulChecklist, type NoteBreadcrumb } from './types';
+import { type JudulNote, type JudulChecklist, type NoteBreadcrumb, type DataForm } from './types';
 import { NoteStatusBadge, NoteStageBadge, NotePriorityBadge } from './NoteStatusBadge';
 import { NoteCard } from './NoteCard';
 
@@ -47,6 +47,7 @@ interface NoteReaderModalProps {
   onDeleteNote?: (note: JudulNote) => void;
   onMoveNote?: (note: JudulNote) => void;
   onOpenSupportingDrawer?: (note: JudulNote) => void;
+  onOpenSupportingForm?: (note: JudulNote, form: DataForm) => void;
   onManageMedia?: (note: JudulNote) => void;
   onCreateSubNote?: (parentNote: JudulNote) => void;
   apiBaseUrl?: string;
@@ -66,6 +67,7 @@ export function NoteReaderModal({
   onDeleteNote,
   onMoveNote,
   onOpenSupportingDrawer,
+  onOpenSupportingForm,
   onManageMedia,
   onCreateSubNote,
   apiBaseUrl = 'http://localhost:3002/api',
@@ -127,6 +129,9 @@ export function NoteReaderModal({
 
   // Local checklist state for optimistic updates
   const [localChecklists, setLocalChecklists] = useState<JudulChecklist[]>([]);
+  const [supportingForms, setSupportingForms] = useState<DataForm[]>([]);
+  const [isLoadingSupportingForms, setIsLoadingSupportingForms] = useState(false);
+  const [supportingFormsError, setSupportingFormsError] = useState<string | null>(null);
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
   // Ekstraksi Outline / Daftar Isi Cepat dari teks heading Markdown
@@ -239,6 +244,50 @@ export function NoteReaderModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
+
+  const fetchSupportingForms = useCallback(async (target: JudulNote) => {
+    try {
+      setIsLoadingSupportingForms(true);
+      setSupportingFormsError(null);
+      if (isPublicContext) {
+        const forms = Array.isArray((target as any).dynamicForms) ? ((target as any).dynamicForms as DataForm[]) : [];
+        setSupportingForms(forms);
+        return;
+      }
+      const res = await authFetch(`${apiBaseUrl}/notes/${encodeURIComponent(target.kdJudul)}/forms?limit=100&sort=newest`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || 'Gagal memuat daftar form pendukung.');
+      }
+      setSupportingForms(Array.isArray(json.data) ? json.data : []);
+    } catch (err: any) {
+      setSupportingForms([]);
+      setSupportingFormsError(err?.message || 'Gagal memuat daftar form pendukung.');
+    } finally {
+      setIsLoadingSupportingForms(false);
+    }
+  }, [apiBaseUrl, isPublicContext]);
+
+  useEffect(() => {
+    if (!isOpen || !activeNote?.kdJudul) {
+      setSupportingForms([]);
+      setSupportingFormsError(null);
+      return;
+    }
+    if (isPublicContext) {
+      const forms = Array.isArray((activeNote as any).dynamicForms) ? ((activeNote as any).dynamicForms as DataForm[]) : [];
+      setSupportingForms(forms);
+      setSupportingFormsError(null);
+      setIsLoadingSupportingForms(false);
+      return;
+    }
+    let ignore = false;
+    (async () => {
+      await fetchSupportingForms(activeNote);
+      if (ignore) return;
+    })();
+    return () => { ignore = true; };
+  }, [isOpen, activeNote?.kdJudul, isPublicContext, refreshKey, fetchSupportingForms]);
 
   // Sync local checklists whenever the active note changes
   useEffect(() => {
@@ -1195,7 +1244,7 @@ export function NoteReaderModal({
             ) : null} */}
 
             {/* PILAR 3: FINANSIAL & PROGRESS SUMMARY CARD */}
-            {(activeNote.targetBudget || activeNote.realizedBudget || activeNote.progress !== undefined) && activeNote.targetBudget>0 && (
+            {(activeNote.targetBudget || activeNote.realizedBudget || activeNote.progress !== undefined) && Number(activeNote.targetBudget || 0) > 0 && (
               <div className="rounded-2xl border border-border/80 bg-muted/20 p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -1411,24 +1460,97 @@ export function NoteReaderModal({
               </div>
             )}
 
-            {/* FORM FLEKSIBEL TRIGGER BUTTON */}
+            {/* FORM PENDUKUNG */}
             {onOpenSupportingDrawer && (
-              <div className="pt-2 flex items-center justify-between p-4 rounded-xl border border-dashed border-border bg-muted/10 print:hidden">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="h-4 w-4 text-primary" />
-                  <span className="text-xs font-semibold text-foreground">
-                    Membutuhkan form entri lanjutan atau rekap tabel transaksi?
-                  </span>
+              <div className="pt-2 rounded-xl border border-dashed border-border bg-muted/10 print:hidden">
+                <div className="flex items-center justify-between gap-3 p-4 pb-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal className="h-4 w-4 text-primary shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground">Form Pendukung</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {isLoadingSupportingForms
+                          ? 'Memuat daftar form...'
+                          : supportingFormsError
+                          ? 'Gagal memuat daftar form.'
+                          : `${supportingForms.length} form dibuat untuk catatan ini.`}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenSupportingDrawer(activeNote)}
+                    className="h-8 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Buka Semua
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onOpenSupportingDrawer(activeNote)}
-                  className="h-8 text-xs font-bold gap-1.5 cursor-pointer"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  Buka Form Pendukung
-                </Button>
+
+                <div className="px-4 pb-4 space-y-2">
+                  {isLoadingSupportingForms && (
+                    <div className="text-[11px] text-muted-foreground px-1 py-2">Memuat form pendukung...</div>
+                  )}
+
+                  {!isLoadingSupportingForms && supportingFormsError && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2">
+                      <p className="text-[11px] text-destructive">{supportingFormsError}</p>
+                      <button
+                        type="button"
+                        onClick={() => fetchSupportingForms(activeNote)}
+                        className="text-[11px] font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                      >
+                        Coba lagi
+                      </button>
+                    </div>
+                  )}
+
+                  {!isLoadingSupportingForms && !supportingFormsError && supportingForms.length === 0 && (
+                    <div className="rounded-lg border border-border/60 bg-background/60 px-3 py-3 text-[11px] text-muted-foreground">
+                      Belum ada form pendukung untuk catatan ini.
+                    </div>
+                  )}
+
+                  {!isLoadingSupportingForms && !supportingFormsError && supportingForms.length > 0 && (
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {supportingForms.map((form) => {
+                        const sharingLabel = form.sharingMode === 'PUBLIC' ? 'Publik' : form.sharingMode === 'KHUSUS' ? 'Khusus' : 'Pribadi';
+                        const sharingCls = form.sharingMode === 'PUBLIC'
+                          ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                          : form.sharingMode === 'KHUSUS'
+                          ? 'bg-indigo-500/10 text-indigo-600 border-indigo-500/20'
+                          : 'bg-muted text-muted-foreground border-border/60';
+                        return (
+                          <button
+                            key={form.id}
+                            type="button"
+                            onClick={() => (onOpenSupportingForm ? onOpenSupportingForm(activeNote, form) : onOpenSupportingDrawer(activeNote))}
+                            className="w-full text-left rounded-lg border border-border/70 bg-background/70 hover:bg-muted/40 hover:border-primary/30 transition-colors p-3 group cursor-pointer"
+                            title={`Buka rekap form: ${form.tujuan}`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">{form.tujuan || 'Form Tanpa Judul'}</p>
+                                  <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${sharingCls}`}>{sharingLabel}</span>
+                                  {form.isLocked && <span className="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-600">Terkunci</span>}
+                                </div>
+                                {form.keterangan && <p className="mt-1 text-[11px] text-muted-foreground line-clamp-2">{form.keterangan}</p>}
+                                <div className="mt-2 flex items-center gap-3 text-[10px] text-muted-foreground flex-wrap">
+                                  <span>{form.fields?.length || 0} field</span>
+                                  <span>{form.responseCount || 0} respons</span>
+                                  {(form.updatedAt || form.createdAt) && <span>Update {new Date(form.updatedAt || form.createdAt).toLocaleDateString('id-ID')}</span>}
+                                </div>
+                              </div>
+                              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary shrink-0 mt-0.5" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
